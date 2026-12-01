@@ -34,9 +34,11 @@ class MusixMatch(LyricsProvider):
         lyrics_resp = requests.get(
             url,
             headers=self.headers,
-            timeout=10,
+            timeout=self.timeout,
             proxies=GlobalConfig.get_parameter("proxies"),
         )
+
+        self.check_response(lyrics_resp)
 
         lyrics_soup = BeautifulSoup(lyrics_resp.text, "html.parser")
         lyrics_paragraphs = lyrics_soup.select("p.mxm-lyrics__content")
@@ -74,14 +76,11 @@ class MusixMatch(LyricsProvider):
         search_resp = requests.get(
             search_url,
             headers=self.headers,
-            timeout=10,
+            timeout=self.timeout,
             proxies=GlobalConfig.get_parameter("proxies"),
         )
 
-        if not search_resp.ok:
-            raise RuntimeError(
-                f"Received HTTP {search_resp.status_code} from {search_url}"
-            )
+        self.check_response(search_resp)
 
         search_soup = BeautifulSoup(search_resp.text, "html.parser")
         song_url_tag = search_soup.select("a[href^='/lyrics/']")

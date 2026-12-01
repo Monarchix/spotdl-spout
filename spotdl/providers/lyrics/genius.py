@@ -7,7 +7,7 @@ from typing import Dict, List, Optional
 import requests
 from bs4 import BeautifulSoup
 
-from spotdl.providers.lyrics.base import LyricsProvider
+from spotdl.providers.lyrics.base import BLOCKED_STATUS_CODES, LyricsProvider
 from spotdl.utils.config import GlobalConfig
 
 __all__ = ["Genius"]
@@ -56,14 +56,11 @@ class Genius(LyricsProvider):
             "https://api.genius.com/search",
             params={"q": title},
             headers=self.headers,
-            timeout=10,
+            timeout=self.timeout,
             proxies=GlobalConfig.get_parameter("proxies"),
         )
 
-        if not search_resp.ok:
-            raise RuntimeError(
-                f"Received HTTP {search_resp.status_code} from {search_resp.url}"
-            )
+        self.check_response(search_resp)
 
         search_response = search_resp.json()
 
@@ -94,9 +91,10 @@ class Genius(LyricsProvider):
         song_response = self.session.get(
             url,
             headers=self.headers,
-            timeout=10,
+            timeout=self.timeout,
             proxies=GlobalConfig.get_parameter("proxies"),
         )
+        self.check_response(song_response)
         url = song_response.json()["response"]["song"]["url"]
 
         soup = None
@@ -105,9 +103,12 @@ class Genius(LyricsProvider):
             genius_page_response = self.session.get(
                 url,
                 headers=self.headers,
-                timeout=10,
+                timeout=self.timeout,
                 proxies=GlobalConfig.get_parameter("proxies"),
             )
+
+            if genius_page_response.status_code in BLOCKED_STATUS_CODES:
+                self.check_response(genius_page_response)
 
             if not genius_page_response.ok:
                 counter += 1

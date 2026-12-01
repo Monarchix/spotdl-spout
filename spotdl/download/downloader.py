@@ -9,6 +9,8 @@ import logging
 import re
 import shutil
 import sys
+import threading
+import time
 import traceback
 from argparse import Namespace
 from pathlib import Path
@@ -79,6 +81,10 @@ SPONSOR_BLOCK_CATEGORIES = {
     "music_offtopic": "Non-Music Section",
 }
 
+
+# Seconds the lyrics search of one song may take in total before the metadata
+# is written without lyrics.
+LYRICS_BUDGET = 15
 
 logger = logging.getLogger(__name__)
 
@@ -423,6 +429,97 @@ class Downloader:
 
         return None
 
+    def start_lyrics_search(
+        self, song: Song, loop: asyncio.AbstractEventLoop
+    ) -> Optional[Tuple["asyncio.Future[Optional[str]]", float]]:
+        """
+        Start looking for lyrics in the background.
+
+        ### Arguments
+        - song: The song to search lyrics for.
+        - loop: The running event loop.
+
+        ### Returns
+        - the running search and its start time, or None when there is no
+          lyrics provider left to ask.
+        """
+
+        if all(provider.blocked for provider in self.lyrics_providers):
+            return None
+
+        future: "asyncio.Future[Optional[str]]" = loop.create_future()
+
+        def finish(lyrics: Optional[str], error: Optional[Exception]) -> None:
+            if future.done():
+                return
+            if error is not None:
+                future.set_exception(error)
+            else:
+                future.set_result(lyrics)
+
+        def run() -> None:
+            lyrics: Optional[str] = None
+            error: Optional[Exception] = None
+            try:
+                lyrics = self.search_lyrics(song)
+            except Exception as exc:  # pylint: disable=broad-except
+                error = exc
+
+            try:
+                loop.call_soon_threadsafe(finish, lyrics, error)
+            except RuntimeError:
+                # The loop is already closed: nobody is waiting any more.
+                pass
+
+        # A daemon thread, not the executor: a lyrics site that hangs must
+        # neither take a download slot nor keep the process alive at exit.
+        threading.Thread(target=run, name="lyrics", daemon=True).start()
+
+        return future, time.monotonic()
+
+    async def collect_lyrics(
+        self,
+        song: Song,
+        lyrics_task: Optional[Tuple["asyncio.Future[Optional[str]]", float]],
+    ) -> None:
+        """
+        Put the result of `start_lyrics_search` on the song. Waits until the
+        search has had LYRICS_BUDGET seconds in total, never longer.
+
+        ### Arguments
+        - song: The song the lyrics are for.
+        - lyrics_task: What `start_lyrics_search` returned.
+        """
+
+        if lyrics_task is None:
+            return
+
+        future, started = lyrics_task
+        remaining = max(0.0, LYRICS_BUDGET - (time.monotonic() - started))
+        try:
+            lyrics = await asyncio.wait_for(asyncio.shield(future), timeout=remaining)
+        except asyncio.TimeoutError:
+            # Read the late answer (if any) so asyncio has nothing to complain about
+            future.add_done_callback(lambda done: done.cancelled() or done.exception())
+            logger.debug(
+                "Lyrics search for %s took more than %ss, continuing without lyrics",
+                song.display_name,
+                LYRICS_BUDGET,
+            )
+            return
+        except Exception as exc:
+            logger.debug("Could not search for lyrics: %s", exc)
+            return
+
+        if lyrics is None:
+            logger.debug(
+                "No lyrics found for %s, lyrics providers: %s",
+                song.display_name,
+                ", ".join([lprovider.name for lprovider in self.lyrics_providers]),
+            )
+        else:
+            song.lyrics = lyrics
+
     def search_and_download(self, song: Song) -> Tuple[Song, Optional[Path]]:
         """
         Synchronous wrapper for async_search_and_download.
@@ -592,25 +689,15 @@ class Downloader:
                             exc,
                         )
 
-            # Find song lyrics and add them to the song object
-            try:
-                lyrics = await loop.run_in_executor(None, self.search_lyrics, song)
-                if lyrics is None:
-                    logger.debug(
-                        "No lyrics found for %s, lyrics providers: %s",
-                        song.display_name,
-                        ", ".join(
-                            [lprovider.name for lprovider in self.lyrics_providers]
-                        ),
-                    )
-                else:
-                    song.lyrics = lyrics
-            except Exception as exc:
-                logger.debug("Could not search for lyrics: %s", exc)
+            # Look for the lyrics while the song is searched and downloaded.
+            # They are only needed when the metadata is written, and waiting
+            # for them first held every download back by the slowest provider.
+            lyrics_task = self.start_lyrics_search(song, loop)
 
             # If the file already exists and we want to overwrite the metadata,
             # we can skip the download
             if file_exists and self.settings["overwrite"] == "metadata":
+                await self.collect_lyrics(song, lyrics_task)
                 most_recent_duplicate: Optional[Path] = None
                 if dup_song_paths:
                     # Get the most recent duplicate song path and remove the rest
@@ -862,6 +949,8 @@ class Downloader:
                     # Delete the files that were created by the post processor
                     for file_to_delete in files_to_delete:
                         Path(file_to_delete).unlink()
+
+            await self.collect_lyrics(song, lyrics_task)
 
             try:
                 await loop.run_in_executor(

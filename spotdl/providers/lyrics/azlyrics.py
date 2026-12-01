@@ -63,7 +63,9 @@ class AzLyrics(LyricsProvider):
             self.x_code = self._get_x_code()
 
         if self.x_code is None:
-            return {}
+            # Without the code every search fails the same way: report it,
+            # so the provider is skipped after a couple of tries.
+            raise RuntimeError("AZLyrics did not hand out a search code")
 
         params = {
             "q": f"{name.strip().replace(' ', '+')}+{artists[0].strip().replace(' ', '+')}",
@@ -74,7 +76,9 @@ class AzLyrics(LyricsProvider):
         for i in range(4):  # Retry up to 4 times
             try:
                 response = self.session.get(
-                    "https://www.azlyrics.com/search/", params=params
+                    "https://www.azlyrics.com/search/",
+                    params=params,
+                    timeout=self.timeout,
                 )
 
                 if not response.ok:
@@ -83,7 +87,7 @@ class AzLyrics(LyricsProvider):
                 soup = BeautifulSoup(response.content, "html.parser")
                 break
 
-            except requests.ConnectionError:
+            except (requests.ConnectionError, requests.Timeout):
                 logger.debug(
                     "AZLyrics: ConnectionError on attempt %s with params: %s", i, params
                 )
@@ -133,7 +137,7 @@ class AzLyrics(LyricsProvider):
         - The lyrics of the song or None if no lyrics were found.
         """
 
-        response = self.session.get(url)
+        response = self.session.get(url, timeout=self.timeout)
         soup = BeautifulSoup(response.content, "html.parser")
 
         # Find all divs that don't have a class
@@ -160,9 +164,11 @@ class AzLyrics(LyricsProvider):
         js_code = None
 
         try:
-            self.session.get("https://www.azlyrics.com/")
+            self.session.get("https://www.azlyrics.com/", timeout=self.timeout)
 
-            resp = self.session.get("https://www.azlyrics.com/geo.js")
+            resp = self.session.get(
+                "https://www.azlyrics.com/geo.js", timeout=self.timeout
+            )
             js_code = resp.text
 
             # /geo.js returns a JS script, in which that 'x' code is located. e.g.
@@ -179,7 +185,11 @@ class AzLyrics(LyricsProvider):
             #     }
             # })();
 
-        except (requests.ConnectionError, requests.TooManyRedirects):
+        except (
+            requests.ConnectionError,
+            requests.TooManyRedirects,
+            requests.Timeout,
+        ):
             pass
 
         if not js_code:
