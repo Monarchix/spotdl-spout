@@ -1,3 +1,25 @@
+> **This is a fork.** `spotdl-spout` is a fork of
+> [spotDL/spotify-downloader](https://github.com/spotDL/spotify-downloader)
+> 4.6.0, made for the Spout desktop app. All credit for spotDL goes to its
+> authors and contributors; the fork keeps spotDL's MIT licence and full
+> history. Please report spotDL bugs upstream, and only fork-specific ones
+> here.
+>
+> What the fork changes (version `4.6.0+spout.1`, details in [NOTES.md](NOTES.md)):
+>
+> - Spotify lookups without an API key reuse one web session per run and
+>   keep it on disk: about 30 s per lookup becomes under a second.
+> - Lyrics are searched while the song downloads, with timeouts, and a
+>   provider that refuses requests is skipped for the rest of the run.
+> - `--batch` and a `-` query (links on standard input) handle many links in
+>   one process, each reported on its own.
+> - Private, deleted or rate-limited links fail in seconds with a clear
+>   error instead of hanging.
+> - Faster start (lazy imports) and a faster YouTube fallback search.
+> - The `yt-dlp<2027` upper bound is removed.
+>
+> Everything below is spotDL's own README.
+
 
 <!--- mdformat-toc start --slug=github --->
 

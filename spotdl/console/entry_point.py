@@ -144,7 +144,10 @@ def entry_point():
         ).start()
 
     # Initialize spotify client
-    SpotifyClient.init(**spotify_settings, proxy=downloader_settings["proxy"])
+    if downloader_settings["proxy"]:
+        SpotifyClient.init(**spotify_settings, proxy=downloader_settings["proxy"])
+    else:
+        SpotifyClient.init(**spotify_settings)
     spotify_client = SpotifyClient()
 
     # If the application is frozen start web ui

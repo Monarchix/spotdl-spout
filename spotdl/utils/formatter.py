@@ -62,7 +62,27 @@ VARS = [
     "{output-ext}",
 ]
 
-KKS = pykakasi.kakasi()
+
+@lru_cache(maxsize=1)
+def get_kks() -> "pykakasi.kakasi":
+    """
+    The japanese transliterator. Built on first use: loading its dictionaries
+    takes about 0.15s and most runs never see a japanese title.
+    """
+
+    return pykakasi.kakasi()
+
+
+def __getattr__(name: str) -> Any:
+    """
+    Keep `spotdl.utils.formatter.KKS` working for code that imported it.
+    """
+
+    if name == "KKS":
+        return get_kks()
+
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 JAP_REGEX = re.compile(
     "[\u3000-\u303f\u3040-\u309f\u30a0-\u30ff\uff00-\uff9f\u4e00-\u9faf\u3400-\u4dbf]"
@@ -148,7 +168,7 @@ def slugify(string: str) -> str:
         regex_pattern=JAP_REGEX.pattern,
     )
 
-    results = KKS.convert(normal_slug)
+    results = get_kks().convert(normal_slug)
 
     result = ""
     for index, item in enumerate(results):
