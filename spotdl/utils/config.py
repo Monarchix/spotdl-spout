@@ -341,6 +341,7 @@ DOWNLOADER_OPTIONS: DownloaderOptions = {
     "cookie_file": None,
     "restrict": None,
     "print_errors": False,
+    "batch": False,
     "sponsor_block": False,
     "preload": False,
     "archive": None,

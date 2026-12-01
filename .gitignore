@@ -145,3 +145,6 @@ temp/
 # VS Code
 .vscode
 *.txt
+.venv/
+.venv-base/
+bench/out/

@@ -433,6 +433,20 @@ def parse_output_options(parser: _ArgumentGroup):
         help="Print errors (wrong songs, failed downloads etc) on exit, useful for long playlist",
     )
 
+    # Option to handle the queries one after another
+    parser.add_argument(
+        "--batch",
+        action="store_const",
+        const=True,
+        help=(
+            "Download operation only: finish each query (find the songs, download "
+            "them, print its errors) before starting the next one, and keep going "
+            "when a query fails. Prints 'Query done: ...' or 'Query failed: ...' "
+            "after each query. Use '-' as a query to read more queries from stdin, "
+            "one per line, until it is closed; that also turns this option on."
+        ),
+    )
+
     # Option to save errors to a file
     parser.add_argument(
         "--save-errors",

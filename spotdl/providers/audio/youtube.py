@@ -35,6 +35,10 @@ class YouTube(AudioProvider):
         search_opts: Dict[str, Any] = {
             **self.audio_handler.params,
             "skip_download": True,
+            # Take title, duration, channel and views from the search page.
+            # Without this yt-dlp fully extracts each of the ten results,
+            # which takes about 3 seconds per result.
+            "extract_flat": "in_playlist",
         }
 
         with YoutubeDL(search_opts) as ydl:
@@ -59,7 +63,7 @@ class YouTube(AudioProvider):
                     verified=False,
                     name=entry.get("title", ""),
                     duration=entry.get("duration") or 0,
-                    author=entry.get("uploader") or "",
+                    author=entry.get("uploader") or entry.get("channel") or "",
                     search_query=search_term,
                     views=entry.get("view_count") or 0,
                     result_id=video_id,

@@ -45,7 +45,22 @@ class Playlist(SongList):
 
         spotify_client = SpotifyClient()
 
-        playlist = spotify_client.playlist(url)
+        try:
+            playlist = spotify_client.playlist(url)
+        except Exception as exc:
+            if (
+                SpotifyClient.is_using_official_api()
+                and getattr(exc, "http_status", None) == 404
+            ):
+                raise PlaylistError(
+                    f"The official Spotify API has no playlist at {url}. "
+                    "Playlists made by Spotify (editorial and personalised ones) "
+                    "and private playlists answer 404 for developer apps. "
+                    "Try again without --use-official-api."
+                ) from exc
+
+            raise
+
         if playlist is None:
             raise PlaylistError("Invalid playlist URL.")
 

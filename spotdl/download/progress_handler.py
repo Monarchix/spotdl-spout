@@ -239,6 +239,16 @@ class ProgressHandler:
         self.songs = songs
         self.set_song_count(len(songs))
 
+    def reset(self) -> None:
+        """
+        Start counting from zero again. Used between the queries of a
+        `--batch` run, so every query gets its own `N/M complete` lines.
+        """
+
+        self.overall_progress = 0
+        self.overall_completed_tasks = 0
+        self.previous_overall = 0
+
     def set_song_count(self, count: int) -> None:
         """
         Set the number of songs to download.

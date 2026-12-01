@@ -63,6 +63,7 @@ class DownloaderOptions(TypedDict):
     cookie_file: Optional[str]
     restrict: Optional[str]
     print_errors: bool
+    batch: bool
     sponsor_block: bool
     preload: bool
     archive: Optional[str]
@@ -158,6 +159,7 @@ class DownloaderOptionalOptions(TypedDict, total=False):
     cookie_file: Optional[str]
     restrict: Optional[str]
     print_errors: bool
+    batch: bool
     sponsor_block: bool
     preload: bool
     archive: Optional[str]
