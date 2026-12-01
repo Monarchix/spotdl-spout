@@ -94,8 +94,14 @@ class Song:
             raise SongError(f"Track no longer exists: {url}")
 
         # get artist info
+        # Only the genres are used, and the free client never has any: it
+        # always answers [""]. Skip that request instead of waiting for it.
         primary_artist_id = raw_track_meta["artists"][0]["id"]
-        raw_artist_meta: Dict[str, Any] = spotify_client.artist(primary_artist_id)  # type: ignore
+        raw_artist_meta: Dict[str, Any]
+        if SpotifyClient.is_using_official_api():
+            raw_artist_meta = spotify_client.artist(primary_artist_id)  # type: ignore
+        else:
+            raw_artist_meta = {"genres": [""]}
 
         # get album info
         album_id = raw_track_meta["album"]["id"]

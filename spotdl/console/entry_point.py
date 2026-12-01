@@ -4,9 +4,11 @@ Module that holds the entry point for the console.
 
 import cProfile
 import logging
+import os
 import pstats
 import signal
 import sys
+import threading
 import time
 
 from spotdl.console.download import download
@@ -14,7 +16,6 @@ from spotdl.console.meta import meta
 from spotdl.console.save import save
 from spotdl.console.sync import sync
 from spotdl.console.url import url
-from spotdl.console.web import web
 from spotdl.download.downloader import Downloader, DownloaderError
 from spotdl.utils.arguments import parse_arguments
 from spotdl.utils.config import create_settings
@@ -24,7 +25,7 @@ from spotdl.utils.ffmpeg import FFmpegError, download_ffmpeg, is_ffmpeg_installe
 from spotdl.utils.logging import init_logging
 from spotdl.utils.spotify import SpotifyClient, SpotifyError, save_spotify_cache
 
-__all__ = ["console_entry_point", "OPERATIONS"]
+__all__ = ["console_entry_point", "OPERATIONS", "apply_proxy_env"]
 
 OPERATIONS = {
     "download": download,
@@ -51,6 +52,43 @@ def console_entry_point():
         stats.dump_stats("spotdl.profile")
     else:
         entry_point()
+
+
+def apply_proxy_env(proxy):
+    """
+    Make `--proxy` cover every request, not only the ones spotdl makes itself.
+
+    The Spotify client, YouTube Music search, yt-dlp and some lyrics providers
+    only read the standard proxy environment variables. Variables that are
+    already set are left alone.
+
+    ### Arguments
+    - proxy: the proxy url from `--proxy`, or None.
+    """
+
+    if not proxy:
+        return
+
+    for name in ("HTTP_PROXY", "HTTPS_PROXY"):
+        if not os.environ.get(name) and not os.environ.get(name.lower()):
+            os.environ[name] = proxy
+
+
+def warn_if_ytmusic_blocked():
+    """
+    Check the YouTube Music connection and log a warning when it fails.
+    """
+
+    try:
+        connected = check_ytmusic_connection()
+    except Exception:  # pylint: disable=broad-except
+        connected = False
+
+    if not connected:
+        logger.warning(
+            "You might be blocked by YouTube Music. "
+            "If downloads fail, use a VPN, or use other audio providers. "
+        )
 
 
 def entry_point():
@@ -95,21 +133,26 @@ def entry_point():
             "or `spotdl --ffmpeg /path/to/ffmpeg` to specify the path to ffmpeg."
         )
 
+    apply_proxy_env(downloader_settings["proxy"])
+
     # Check if we might be blocked by YouTube Music without stopping downloads.
+    # This is a network round trip, so it runs next to the Spotify lookup
+    # instead of in front of it.
     if "youtube-music" in downloader_settings["audio_providers"]:
-        if not check_ytmusic_connection():
-            logger.warning(
-                "You might be blocked by YouTube Music. "
-                "If downloads fail, use a VPN, or use other audio providers. "
-            )
+        threading.Thread(
+            target=warn_if_ytmusic_blocked, name="ytmusic-check", daemon=True
+        ).start()
 
     # Initialize spotify client
-    SpotifyClient.init(**spotify_settings)
+    SpotifyClient.init(**spotify_settings, proxy=downloader_settings["proxy"])
     spotify_client = SpotifyClient()
 
     # If the application is frozen start web ui
     # or if the operation is `web`
     if is_executable() or arguments.operation == "web":
+        # Imported here: the web ui pulls in fastapi and uvicorn, about 0.6s
+        # that no other operation needs.
+        from spotdl.console.web import web  # pylint: disable=C0415
 
         # Default to the current directory when running a frozen application
         if is_executable():

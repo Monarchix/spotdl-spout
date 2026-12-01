@@ -12,13 +12,7 @@ import json
 import logging
 from typing import Any, Dict, Optional
 
-import requests
-from spotipy import Spotify
-from spotipy.cache_handler import CacheFileHandler, MemoryCacheHandler
-from spotipy.oauth2 import SpotifyClientCredentials, SpotifyOAuth
-from SpotipyFree import Spotify as FreeSpotify
-
-from spotdl.utils.config import get_cache_path, get_spotify_cache_path
+from spotdl.utils.config import get_spotify_cache_path
 
 __all__ = [
     "SpotifyError",
@@ -41,120 +35,18 @@ class SpotifyError(Exception):
     """
 
 
-class _OfficialSpotifyClient(Spotify):
-    """
-    Spotipy-backed Spotify client used when the official API is requested.
-    """
-
-    cache: Dict[str, Optional[Dict]] = {}
-
-    @classmethod
-    def init(
-        cls,
-        client_id: str,
-        client_secret: str,
-        user_auth: bool = False,
-        no_cache: bool = False,
-        headless: bool = False,
-        max_retries: int = 3,
-        use_cache_file: bool = False,
-        auth_token: Optional[str] = None,
-        cache_path: Optional[str] = None,
-    ) -> "_OfficialSpotifyClient":
-        """
-        Initializes the official SpotifyClient implementation.
-        """
-
-        credential_manager = None
-
-        cache_handler = (
-            CacheFileHandler(cache_path or get_cache_path())
-            if not no_cache
-            else MemoryCacheHandler()
-        )
-        if user_auth:
-            credential_manager = SpotifyOAuth(
-                client_id=client_id,
-                client_secret=client_secret,
-                redirect_uri="http://127.0.0.1:9900/",
-                scope="user-library-read,user-follow-read,playlist-read-private",
-                cache_handler=cache_handler,
-                open_browser=not headless,
-            )
-        else:
-            credential_manager = SpotifyClientCredentials(
-                client_id=client_id,
-                client_secret=client_secret,
-                cache_handler=cache_handler,
-            )
-
-        if auth_token is not None:
-            credential_manager = None
-
-        client = cls(
-            auth=auth_token,
-            auth_manager=credential_manager,
-            status_forcelist=(429, 500, 502, 503, 504, 404),
-        )
-        client.user_auth = user_auth
-        client.no_cache = no_cache
-        client.max_retries = max_retries
-        client.use_cache_file = use_cache_file
-
-        cache_file_loc = get_spotify_cache_path()
-        if use_cache_file and cache_file_loc.exists():
-            with open(cache_file_loc, "r", encoding="utf-8") as cache_file:
-                client.cache = json.load(cache_file)
-        elif use_cache_file:
-            with open(cache_file_loc, "w", encoding="utf-8") as cache_file:
-                json.dump(client.cache, cache_file)
-
-        return client
-
-    def _get(self, url, args=None, payload=None, **kwargs):
-        """
-        Overrides the get method of the SpotifyClient.
-        Allows us to cache requests.
-        """
-
-        use_cache = not self.no_cache  # type: ignore # pylint: disable=E1101
-
-        if args:
-            kwargs.update(args)
-
-        cache_key = None
-        if use_cache:
-            key_obj = dict(kwargs)
-            key_obj["url"] = url
-            key_obj["data"] = json.dumps(payload)
-            cache_key = json.dumps(key_obj)
-            if cache_key is None:
-                cache_key = url
-            if self.cache.get(cache_key) is not None:
-                return self.cache[cache_key]
-
-        response = None
-        retries = self.max_retries  # type: ignore # pylint: disable=E1101
-        while response is None:
-            try:
-                response = self._internal_call("GET", url, payload, kwargs)
-            except (requests.exceptions.Timeout, requests.ConnectionError) as exc:
-                retries -= 1
-                if retries <= 0:
-                    raise exc
-
-        if use_cache and cache_key is not None:
-            self.cache[cache_key] = response
-
-        return response
-
-
-def _init_official_spotify_client(**kwargs) -> _OfficialSpotifyClient:
+def _init_official_spotify_client(**kwargs) -> Any:
     """
     Initialize the official Spotipy client.
     """
 
-    return _OfficialSpotifyClient.init(**kwargs)
+    # Imported here: spotipy (and the redis client it pulls in) costs about
+    # 0.4s at start-up and the default free client never needs it.
+    from spotdl.utils.spotify_official import (  # pylint: disable=C0415
+        OfficialSpotifyClient,
+    )
+
+    return OfficialSpotifyClient.init(**kwargs)
 
 
 def _init_free_spotify_client(**kwargs) -> Any:
@@ -162,7 +54,11 @@ def _init_free_spotify_client(**kwargs) -> Any:
     Initialize the default SpotipyFree client.
     """
 
-    return FreeSpotify(**kwargs)
+    # Imported here: the free client pulls in curl_cffi, pyotp and websockets,
+    # which the official API client never needs.
+    from spotdl.utils.spotify_free import create_free_client  # pylint: disable=C0415
+
+    return create_free_client(**kwargs)
 
 
 class SpotifyClient:
@@ -218,6 +114,7 @@ class SpotifyClient:
         use_official_api: bool = False,
         auth_token: Optional[str] = None,
         cache_path: Optional[str] = None,
+        proxy: Optional[str] = None,
     ) -> Any:
         """
         Initializes the selected SpotifyClient implementation.
@@ -251,6 +148,8 @@ class SpotifyClient:
 
         if use_official_api:
             cls._instance = _init_official_spotify_client(**kwargs)
+        elif proxy:
+            cls._instance = _init_free_spotify_client(proxy=proxy, **kwargs)
         else:
             cls._instance = _init_free_spotify_client(**kwargs)
 
